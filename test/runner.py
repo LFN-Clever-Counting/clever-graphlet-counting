@@ -1,6 +1,8 @@
 
 import time
+import numpy as np
 import pandas as pd
+from utils import save_data
 
 # TODO: Define a common interface for algorithms (input and output)
 
@@ -9,7 +11,6 @@ def single_run(graph, algorithm, graph_name, algorithm_name, motif):
     start = time.perf_counter() # Measure execution time
     result = algorithm(graph, motif)
     execution_time = time.perf_counter() - start
-    # Collect results
     return {
         "graph": graph_name,
         "algorithm": algorithm_name,
@@ -42,32 +43,17 @@ def experiment(graphs, algorithms, motif, num_runs=10):
     print(df)
     return df
 
-# Save the raw results to a CSV file
-def save_raw_data(results, output_path):
-    results.to_csv(output_path, index=False)
-
-
-# Compute the mean, standard deviation, and 95% confidence interval for each group of results
-def save_aggregated_data(results, output_path):
-    pass
-
-# Compare performance of different algorithms on the same graph and motif
-def compare():
-    pass
-
-
-
 
 
 
 
 def mock_alg1(graph, motif):
     time.sleep(0.1)  # Simulate some computation time
-    return {"estimate": 42}  # Mock result
+    return {"estimate": np.random.normal(43, 5)}  # Mock result
 
 def mock_alg2(graph, motif):
     time.sleep(0.2)  # Simulate some computation time
-    return {"estimate": 332}  # Mock result
+    return {"estimate": np.random.normal(332, 10)}  # Mock result
 
 if __name__ == "__main__":
     datasets={
@@ -83,5 +69,6 @@ if __name__ == "__main__":
 
     motif = "some_motif"
 
-    results = experiment(datasets, algorithms, motif)
-    save_raw_data(results, "../output/raw_results.csv")
+    raw_results = experiment(datasets, algorithms, motif)
+    save_data(raw_results, "../output/raw_results.csv")
+    
