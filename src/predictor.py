@@ -1,6 +1,7 @@
 from graph_tool import Graph
 from graph_tool import centrality
 from graph_tool import clustering
+from graph_tool import topology
 from sklearn import linear_model
 import numpy
 import graph_loader
@@ -49,12 +50,12 @@ def featureToMatrix(graph):
         features.append(graph.vp[feature].a)
     return numpy.column_stack(features)
 
-def featureToLabel(graph,motif,motif_name):
+def featureToLabel(graph,motif,motif_name="default"):
     labeled_graph = locate_motif(graph,motif,motif_name)        
     return labeled_graph.vp[motif_name].a
 
 
-def training (X,Y,predictor=None,random_samples_perc=1):
+def single_training (X,Y,predictor=None,random_samples_perc=1):
     if predictor is None:  # if previous predictor is not given it creates one
         predictor = linear_model.LogisticRegression(warm_start=True) #it doesn't reset after each training=fit
     if random_samples_perc<1:   #if == 1 means all nodes are used, otherwise only a percentage of them
@@ -62,6 +63,42 @@ def training (X,Y,predictor=None,random_samples_perc=1):
         X=X[indexes]
         Y=Y[indexes]
     return predictor.fit(X,Y)
+
+def allG_train(graphs, size):
+    #compute training data
+    features = [] # vector containging matrixes of features for each graph
+    trueLabels = [] # vector containg, for each motif the true label in every graph
+    motifs=generate_motifs(size)
+    print("motifs done")
+    tot_vertices=0
+    for g in graphs:
+        features.append(featureToMatrix(compute_features(g)))
+        tot_vertices+=g.num_vertices()
+        tmp = []
+        for m in motifs:
+            tmp.append(featureToLabel(g,m))
+            print("doing true labels")
+        trueLabels.append(tmp)
+
+    print("data gathered,training incoming")
+    #training part
+    #also this should become parallel in future
+    models=[]   #one model per motif
+    for i,m in enumerate(motifs):
+        #if we use a more advanced ml approach there should be an initialization of the "global" model here
+        ml = linear_model.LogisticRegression(warm_start=True)   #warm start for LATER online learning
+        ml.fit(numpy.zeros((2,features[0].shape[1])),numpy.array([0,1])) #initialize model
+        ml.coef_.fill(0)
+        ml.intercept_.fill(0)
+        # change all parameters to 0 => model is "empty"
+        for j,g in enumerate(graphs):
+            print(features[j])
+            print(trueLabels[i][j])
+            fed_ml = single_training(features[j],trueLabels[j][i])  #could be included a percentage sampling
+            ml.coef_ += fed_ml.coef_* (g.num_vertices()/tot_vertices)
+            ml.intercept_ += fed_ml.intercept_* (g.num_vertices()/tot_vertices)
+        models.append(ml)
+    return models
 
 def getScore(graph,motif,motif_name,predictor):
     X = featureToMatrix(compute_features(graph))
@@ -76,11 +113,45 @@ def predict(graph,predictor):
         result.append(elem[1].round(5))  #rounding factor to avoid tens of decimals, can be easily changed
     return result
 
+def generate_motifs(size):      #probably exist a better way to generate all of them
+    if size >= 7: raise ValueError("size limited up to 6 nodes for computing all possible graphlets")
+    #6 takes quite a bit of time but it's doable
+    motifs=[]
+    edges=[]
+    for i in range(size):
+        for j in range(i+1,size):
+            edges.append((i,j))
+    n=len(edges)
+    for i in range(2**n):
+        bin_i = format(i, f'0{n}b') #treat i as a binary number
+        if bin_i.count('1')>=size-1: #size-1 necessary condition for the graph to be connected (not sufficent)
+            g = Graph(directed=False)
+            g.add_vertex(size)
+            for j in range(n):
+                if bin_i[j] == '1':
+                    g.add_edge(*edges[j])
+            if len(topology.label_components(g)[1]) == 1:
+                isomorph=False
+                for h in motifs:
+                    if topology.isomorphism(g,h):
+                        isomorph=True
+                        break
+                if not isomorph:
+                    motifs.append(g)
+    return motifs
 
+#testing lines
 
-#testing lines   
+train_graphs=[]
+train_graphs.append(graph_loader.load_mtx("../data/bio-celegans/bio-celegans.mtx", directed=False))
+train_graphs.append(graph_loader.load_mtx("../data/bio-yeast/bio-yeast.mtx", directed=False))
+models=allG_train(train_graphs,4)
 
-g=graph_loader.load_mtx("../data/bio-celegans/bio-celegans.mtx", directed=False)
+"""for i in range(1,7):
+    print("size"+str(len(generate_motifs(i))))
+"""
+
+"""g=graph_loader.load_mtx("../data/bio-celegans/bio-celegans.mtx", directed=False)
 g_test = graph_loader.load_mtx("../data/bio-yeast/bio-yeast.mtx", directed=False)
 test_motif = Graph(directed=False)
 test_motif.add_vertex(4)
@@ -94,4 +165,4 @@ for i in range(0,3):
     ml=training(t_features,t_labels,predictor=ml,random_samples_perc=0.4)
 print(predict(g_test,ml))
 print(getScore(g_test,test_motif,"square",ml))
-print(ml.coef_)
+print(ml.coef_)"""

@@ -1,5 +1,7 @@
 from scipy.io import mmread
 from graph_tool import Graph
+from graph_tool.generation import remove_parallel_edges, remove_self_loops
+from numpy import loadtxt
 
 # Return a graph_tool Graph object from a Matrix Market file
 def load_mtx(path, directed):
@@ -21,4 +23,15 @@ def load_mtx(path, directed):
     #print(g)
     return g
 
-#load_mtx("../data/bio-celegans/bio-celegans.mtx", directed=False)
+def load_edges(path, directed):
+    edges = loadtxt(path, dtype=int)
+    g = Graph(directed=directed)
+    g.add_edge_list(edges)
+
+    if not directed:
+        remove_parallel_edges(g)
+        remove_self_loops(g)
+    
+    return g
+
+load_mtx("../data/bio-celegans/bio-celegans.mtx", directed=False)
