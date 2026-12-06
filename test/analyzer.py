@@ -7,11 +7,15 @@ matplotlib.use('Agg')  # Use a non-interactive backend for plotting
 import matplotlib.pyplot as plt
 from utils import save_data, load_data
 
+# TODO: implement memory usage metric
+# TODO: implement a metric based on the number of expanded vertices for our custom algorithm
+# TODO: implement a comparison of errors based on the range of the exact counts (e.g., low, medium, high) to see if the error is more pronounced in certain ranges
+
 # Compute the mean, standard deviation, and 95% confidence interval for each group of results
 def aggregated_data(results, metrics):
     grouped = results.groupby(["graph", "algorithm"])
 
-    summary = grouped[metrics].agg(["mean", "median", "var", "std"])
+    summary = grouped[metrics].agg(["mean", "median", "var", "std"]).reset_index()
 
     # Calculate 95% confidence interval for the mean
     confidence_intervals = []
@@ -59,6 +63,16 @@ def hypothesis_test(results, graph_name, algorithm1_name, algorithm2_name, metri
     print(f"t-statistic: {stat}, p-value: {p_value}")
     return stat, p_value
 
+def relative_error(results, exact_algorithm):
+    results.columns = (["graph", "algorithm"] + [f"{col[0]}_{col[1]}" for col in results.columns[2:]])
+    exact_counts = (results[results["algorithm"] == exact_algorithm][["graph", "estimate_mean"]].rename(columns={"estimate_mean": "exact_count"}))
+    approximate = results[results["algorithm"] != exact_algorithm][["graph", "algorithm", "estimate_mean"]].copy()
+    approximate = approximate.merge(exact_counts, on="graph", how="left")
+    approximate["absolute_error"] = (approximate["estimate_mean"] - approximate["exact_count"]).abs()
+    approximate["relative_error"] = (approximate["absolute_error"] / approximate["exact_count"].abs().replace(0, float("nan")))
+    print(approximate)
+    return approximate
+
 
 if __name__ == "__main__":
     metrics = [
@@ -76,3 +90,6 @@ if __name__ == "__main__":
     compare_boxplots(load_data("../output/raw_results.csv"), metrics)
     print("\nHypothesis Testing:\n")
     hypothesis_results = hypothesis_test(load_data("../output/raw_results.csv"), "bio-celegans", "mock_algorithm1", "mock_algorithm2", "estimate")
+    print("\nRelative Errors:\n")
+    errors = relative_error(load_data("../output/summary_results.csv", header=[0, 1]), "mock_algorithm1")
+    

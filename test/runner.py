@@ -6,37 +6,37 @@ from utils import save_data
 
 # TODO: Define a common interface for algorithms (input and output)
 
-# Run a single instance of the algorithm on the graph and motif
-def single_run(graph, algorithm, graph_name, algorithm_name, motif):
+# Run a single instance of the algorithm on the graph and k
+def single_run(graph, algorithm, graph_name, algorithm_name, k):
     start = time.perf_counter() # Measure execution time
-    result = algorithm(graph, motif)
+    result = algorithm(graph, k)
     execution_time = time.perf_counter() - start
     return {
         "graph": graph_name,
         "algorithm": algorithm_name,
-        "motif": motif,
+        "k": k,
         "estimate": result["estimate"],
         "execution_time": execution_time
     }
 
 # Run the algorithm multiple times and collect results
-def multiple_runs(graph, algorithm, graph_name, algorithm_name, motif, num_runs=10):
+def multiple_runs(graph, algorithm, graph_name, algorithm_name, k, num_runs=10):
     results = []
 
     for run in range(num_runs):
-        result = {"iteration": run + 1} | single_run(graph, algorithm, graph_name, algorithm_name, motif)
+        result = {"iteration": run + 1} | single_run(graph, algorithm, graph_name, algorithm_name, k)
         results.append(result)
 
     return results
 
 # Run experiments for all combinations of graphs and algorithms
-def experiment(graphs, algorithms, motif, num_runs=10):
+def experiment(graphs, algorithms, k, num_runs=10):
     all_results = []
 
     for graph_name, graph in graphs.items():
         for algorithm_name, algorithm in algorithms.items():
             print(f"Running {algorithm_name} on {graph_name}...")
-            results = multiple_runs(graph, algorithm, graph_name, algorithm_name, motif, num_runs)
+            results = multiple_runs(graph, algorithm, graph_name, algorithm_name, k, num_runs)
             all_results.extend(results)
 
     df = pd.DataFrame(all_results)
@@ -47,11 +47,11 @@ def experiment(graphs, algorithms, motif, num_runs=10):
 
 
 
-def mock_alg1(graph, motif):
+def mock_alg1(graph, k):
     time.sleep(0.1)  # Simulate some computation time
     return {"estimate": np.random.normal(43, 5)}  # Mock result
 
-def mock_alg2(graph, motif):
+def mock_alg2(graph, k):
     time.sleep(0.2)  # Simulate some computation time
     return {"estimate": np.random.normal(332, 10)}  # Mock result
 
@@ -67,8 +67,8 @@ if __name__ == "__main__":
         "mock_algorithm2": mock_alg2
     }
 
-    motif = "some_motif"
+    k=4  # Size of the motifs
 
-    raw_results = experiment(datasets, algorithms, motif)
+    raw_results = experiment(datasets, algorithms, k)
     save_data(raw_results, "../output/raw_results.csv")
     
