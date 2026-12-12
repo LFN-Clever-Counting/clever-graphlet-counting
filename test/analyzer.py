@@ -6,38 +6,74 @@ import matplotlib
 matplotlib.use('Agg')  # Use a non-interactive backend for plotting
 import matplotlib.pyplot as plt
 from utils import save_data, load_data
+import ast
 
-# TODO: implement memory usage metric
-# TODO: implement a metric based on the number of expanded vertices for our custom algorithm
+# TODO: finish hypothesis testing
+# TODO: implement distance metric between vectors of estimates to compare algorithms
 # TODO: implement a comparison of errors based on the range of the exact counts (e.g., low, medium, high) to see if the error is more pronounced in certain ranges
 
 # Compute the mean, standard deviation, and 95% confidence interval for each group of results
 def aggregated_data(results, metrics):
-    grouped = results.groupby(["graph", "algorithm"])
+    results["estimate"] = results["estimate"].apply(ast.literal_eval)
+    grouped = results.groupby(["graph", "algorithm", "k"])
 
-    summary = grouped[metrics].agg(["mean", "median", "var", "std"]).reset_index()
+    #summary = grouped[metrics].agg(["mean", "median", "var", "std"]).reset_index()
 
     # Calculate 95% confidence interval for the mean
     confidence_intervals = []
+    summary_rows = []
 
-    for (graph_name, algorithm_name), group in grouped:
+    for (graph_name, algorithm_name, k_val), group in grouped:
         row = {
             "graph": graph_name,
-            "algorithm": algorithm_name
+            "algorithm": algorithm_name,
+            "k": k_val
         }
+        ci_row = row.copy()
         for metric in metrics:
-            n = len(group[metric])
-            if n > 1:
-                mean = group[metric].mean()
-                std = group[metric].std()
-                margin = t.ppf(0.975, n - 1) * std / (math.sqrt(n))  # 95% CI using t-distribution
-                row[metric] = np.array([(mean - margin), (mean + margin)])
+            if metric == "estimate":
+                values = np.vstack(group[metric].to_numpy())
+                for i in range(values.shape[1]):
+                    name = f"g_{i}"
+                    column = values[:, i]
+                    row[name] = {
+                        "mean": float(np.mean(column)),
+                        "median": float(np.median(column)),
+                        "var": float(np.var(column, ddof=1)),
+                        "std": float(np.std(column, ddof=1))
+                    }
+                    n = len(column)
+                    mean = np.mean(column)
+                    std = np.std(column, ddof=1)
+                    if n > 1:
+                        margin = t.ppf(0.975, n - 1) * std / np.sqrt(n)  # 95% CI using t-distribution
+                        ci_row[name] = np.array([mean - margin, mean + margin])
+                    else:
+                        ci_row[name] = np.array([None, None])
             else:
-                row[metric] = np.array([None, None])
-        confidence_intervals.append(row)
-    ci_df = pd.DataFrame(confidence_intervals)
-    
-    return {"summary": summary, "ci": ci_df}
+                column = group[metric]
+                n = len(column)
+                row[metric] = {
+                    "mean": float(column.mean()),
+                    "median": float(column.median()),
+                    "var": float(column.var()),
+                    "std": float(column.std())
+                }
+                if n > 1:
+                    mean = column.mean()
+                    std = column.std()
+                    margin = t.ppf(0.975, n - 1) * std / np.sqrt(n)  # 95% CI using t-distribution
+                    ci_row[metric] = np.array([mean - margin, mean + margin])
+                else:
+                    ci_row[metric] = np.array([None, None])
+
+        summary_rows.append(row)
+        confidence_intervals.append(ci_row)
+
+    return {
+        "summary": pd.DataFrame(summary_rows),
+        "ci": pd.DataFrame(confidence_intervals)
+    }
 
 # Generate boxplots for each metric across different algorithms for each graph
 def compare_boxplots(results, metrics):
@@ -87,9 +123,9 @@ if __name__ == "__main__":
     print(results["summary"])
     print("\n95% CI:\n")
     print(results["ci"])
-    compare_boxplots(load_data("../output/raw_results.csv"), metrics)
+    #compare_boxplots(load_data("../output/raw_results.csv"), metrics)
     print("\nHypothesis Testing:\n")
-    hypothesis_results = hypothesis_test(load_data("../output/raw_results.csv"), "bio-celegans", "mock_algorithm1", "mock_algorithm2", "estimate")
-    print("\nRelative Errors:\n")
-    errors = relative_error(load_data("../output/summary_results.csv", header=[0, 1]), "mock_algorithm1")
+    hypothesis_results = hypothesis_test(load_data("../output/raw_results.csv"), "bio-celegans", "mock_algorithm1", "mock_algorithm2", "execution_time")
+    #print("\nRelative Errors:\n")
+    #errors = relative_error(load_data("../output/summary_results.csv", header=[0, 1]), "mock_algorithm1")
     

@@ -36,8 +36,9 @@ def experiment(graphs, algorithms, k, num_runs=10):
     for graph_name, graph in graphs.items():
         for algorithm_name, algorithm in algorithms.items():
             print(f"Running {algorithm_name} on {graph_name}...")
-            results = multiple_runs(graph, algorithm, graph_name, algorithm_name, k, num_runs)
-            all_results.extend(results)
+            for k_val in k:
+                results = multiple_runs(graph, algorithm, graph_name, algorithm_name, k_val, num_runs)
+                all_results.extend(results)
 
     df = pd.DataFrame(all_results)
     print(df)
@@ -49,11 +50,11 @@ def experiment(graphs, algorithms, k, num_runs=10):
 
 def mock_alg1(graph, k):
     time.sleep(0.1)  # Simulate some computation time
-    return {"estimate": np.random.normal(43, 5)}  # Mock result
+    return {"estimate": [np.random.normal(43, 5), np.random.normal(3, 5), np.random.normal(4, 5), np.random.normal(10, 5)]}  # Mock result
 
 def mock_alg2(graph, k):
     time.sleep(0.2)  # Simulate some computation time
-    return {"estimate": np.random.normal(332, 10)}  # Mock result
+    return {"estimate": [np.random.normal(332, 10), np.random.normal(32, 10), np.random.normal(100, 10), np.random.normal(3, 10)]}  # Mock result
 
 if __name__ == "__main__":
     datasets={
@@ -67,7 +68,7 @@ if __name__ == "__main__":
         "mock_algorithm2": mock_alg2
     }
 
-    k=4  # Size of the motifs
+    k=[3, 4]  # Size of the motifs
 
     raw_results = experiment(datasets, algorithms, k)
     save_data(raw_results, "../output/raw_results.csv")
