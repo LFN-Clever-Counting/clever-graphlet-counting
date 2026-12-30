@@ -1,0 +1,3 @@
+[submodule "external/motivo"]
+	path = external/motivo
+	url = https://gitlab.com/steven3k/motivo.git

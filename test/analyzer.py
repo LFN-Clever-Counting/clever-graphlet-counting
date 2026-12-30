@@ -75,17 +75,17 @@ def aggregated_data(results, metrics):
 
 # Generate boxplots for each metric across different algorithms for each graph
 def compare_boxplots(results, metrics):
-    grouped = results.groupby("graph")
-    for graph_name, group in grouped:
+    grouped = results.groupby(["graph", "k"])
+    for (graph_name, k_val), group in grouped:
         for metric in metrics:
             plt.figure()
             alg_g = group.groupby("algorithm")
             plt.boxplot([alg[metric].values for _, alg in alg_g], tick_labels=alg_g.groups.keys())
             plt.ylabel(metric)
             plt.xlabel("Algorithms")
-            plt.title(f"Compare {metric} in Algorithms")
-            print(f"Saving boxplot for {graph_name}-{metric}")
-            plt.savefig(f'../output/{graph_name}_{metric}_boxplot.png')
+            plt.title(f"Compare {metric} for {graph_name} with k={k_val}")
+            print(f"Saving boxplot for {graph_name}-{k_val}-{metric}")
+            plt.savefig(f'../output/{graph_name}_{k_val}_{metric}_boxplot.png')
             plt.close()
 
 # Perform hypothesis testing between two algorithms for a given metric
@@ -107,18 +107,6 @@ def hypothesis_test(results, algorithm1_name, algorithm2_name, metric): # Use We
             print(f"Testing in {graph_name} with k = {k}: p-value: {p_value}")
     return p_values
 
-"""
-def relative_error(results, exact_algorithm):
-    results.columns = (["graph", "algorithm"] + [f"{col[0]}_{col[1]}" for col in results.columns[2:]])
-    exact_counts = (results[results["algorithm"] == exact_algorithm][["graph", "estimate_mean"]].rename(columns={"estimate_mean": "exact_count"}))
-    approximate = results[results["algorithm"] != exact_algorithm][["graph", "algorithm", "estimate_mean"]].copy()
-    approximate = approximate.merge(exact_counts, on="graph", how="left")
-    approximate["absolute_error"] = (approximate["estimate_mean"] - approximate["exact_count"]).abs()
-    approximate["relative_error"] = (approximate["absolute_error"] / approximate["exact_count"].abs().replace(0, float("nan")))
-    print(approximate)
-    return approximate
-"""
-
 # Returns vector of estimates for a given algorithm, graph, and k value from a summary
 def get_vectors(results, graph_name, algorithm_name, k_val):
     vector = []
@@ -128,38 +116,80 @@ def get_vectors(results, graph_name, algorithm_name, k_val):
     else:
         for col in filtered.columns:
             if col.startswith("g_"):
-                vector.append(filtered[col].apply(ast.literal_eval).iloc[0]["mean"])
+                value = filtered[col].iloc[0]
+                if pd.notna(value):
+                    mean = ast.literal_eval(value)["mean"]
+                    if pd.notna(mean):
+                        vector.append(mean)
         return vector
 
 # Compute difference between vectors and Mean Absolute Error (MAE)
 def vector_metrics(vec1, vec2):
-    diff = np.array(vec1) - np.array(vec2)
+    diff = np.array(vec2) - np.array(vec1)
     mae = np.mean(np.abs(diff))
-    return diff, mae
+    relative_error = np.abs(diff) / np.where(np.array(vec1) != 0, np.array(vec1), np.nan)
+    return diff, mae, relative_error
 
-def compare_estimates(results, algorithm1_name, algorithm2_name):
+def pairwise_compare_estimates_with_exact(results, exact_algorithm, algorithm_name):
     g_list = results["graph"].unique()
     k_list = results["k"].unique()
     stats = []
     for graph_name in g_list:
         for k in k_list:
-            vec1 = get_vectors(results, graph_name, algorithm1_name, k)
-            vec2 = get_vectors(results, graph_name, algorithm2_name, k)
-            diff, mae = vector_metrics(vec1, vec2)
-            print(f"Graph: {graph_name}, k: {k}, MAE between {algorithm1_name} and {algorithm2_name}: {mae}")
+            vec1 = get_vectors(results, graph_name, exact_algorithm, k)
+            vec2 = get_vectors(results, graph_name, algorithm_name, k)
+            diff, mae, relative_error = vector_metrics(vec1, vec2)
+            print("-----------------------")
+            print(f"Graph: {graph_name}, k: {k}, between {exact_algorithm} and {algorithm_name}")
             print(f"Difference vector: {diff}")
+            print(f"Relative error: {relative_error}")
+            print(f"Mean absolute error: {mae}")
             stats.append({
                 "graph": graph_name,
                 "k": k,
                 "mae": mae,
-                "diff_vector": diff
+                "diff_vector": diff,
+                "relative_error": relative_error
             })
     return stats
 
+def estimate_comparison_plots(results, algs):
+    g_list = results["graph"].unique()
+    k_list = results["k"].unique()
+    vectors = {}
+    print("\n")
+    for graph_name in g_list:
+        for k in k_list:
+            plt.figure()
+            for alg in algs:
+                vec = get_vectors(results, graph_name, alg, k)
+                if vec is not None:
+                    vectors[alg] = vec
+            if not vectors:
+                continue
+            n_graphlets = len(next(iter(vectors.values())))
+            n_algs = len(vectors)
+            x = np.arange(n_graphlets)
+            width = 0.8 / n_algs
+            plt.figure()
+            for i, (alg, vec) in enumerate(vectors.items()):
+                offset = (i - (n_algs - 1) / 2) * width
+                plt.bar(x + offset, vec, width=width, label=alg)
+            plt.title(f"Estimate Comparison for {graph_name} with k={k}")
+            plt.xlabel("Graphlet Index")
+            plt.ylabel("Estimated Count")
+            plt.xticks(x, [f"g_{i}" for i in x])
+            plt.legend()
+            plt.grid(axis="y", alpha=0.3)
+            plt.tight_layout()
+            plt.savefig(f"../output/{graph_name}_{k}_estimate_comparison.png")
+            plt.close()
+            print(f"Saving estimate comparison plot for {graph_name}-{k}")
+
 if __name__ == "__main__":
     metrics = [
-        "estimate",
-        "execution_time"
+        "execution_time",
+        "estimate"
     ]
     results = aggregated_data(load_data("../output/raw_results.csv"), metrics)
     save_data(results["summary"], "../output/summary_results.csv")
@@ -168,10 +198,10 @@ if __name__ == "__main__":
     print(results["summary"])
     print("\n95% CI:\n")
     print(results["ci"])
-    #compare_boxplots(load_data("../output/raw_results.csv"), metrics)
+    print("\nGenerating Box Plots:\n")
+    compare_boxplots(load_data("../output/raw_results.csv"), ["execution_time"])
     print("\nHypothesis Testing:\n")
-    hypothesis_results = hypothesis_test(load_data("../output/raw_results.csv"), "mock_algorithm1", "mock_algorithm2", "execution_time")
-    #print("\nRelative Errors:\n")
-    #errors = relative_error(load_data("../output/summary_results.csv", header=[0, 1]), "mock_algorithm1")
+    hypothesis_results = hypothesis_test(load_data("../output/raw_results.csv"), "ESU", "MOTIVO", "execution_time")
     print("\nEstimates Comparison:\n")
-    stats = compare_estimates(load_data("../output/summary_results.csv"), "mock_algorithm1", "mock_algorithm2")
+    stats = pairwise_compare_estimates_with_exact(load_data("../output/summary_results.csv"), "ESU", "MOTIVO")
+    estimate_comparison_plots(load_data("../output/summary_results.csv"), ["ESU", "MOTIVO"])
