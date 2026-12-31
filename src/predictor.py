@@ -29,9 +29,10 @@ def compute_features(graph):
         
     return featured_graph
 
-def locate_motif(graph,motif,motif_name="default"):
+def locate_motif(graph,motif,motif_name="default",clear:bool=False):
     featured_graph = graph.copy()
-    featured_graph.vp.clear()   #removes other vertex property map to keep only vertex membership for given motif
+    if clear:
+        featured_graph.vp.clear()   #removes other vertex property map to keep only vertex membership for given motif
 
     motifs_found, _, maps = clustering.motifs(featured_graph, motif.num_vertices(),motif_list=[motif],return_maps=True)
     #1st list of motifs=subgraphs, 2nd number of motifs in whole graph,
@@ -54,54 +55,7 @@ def featureToLabel(graph,motif,motif_name="default"):
     labeled_graph = locate_motif(graph,motif,motif_name)        
     return labeled_graph.vp[motif_name].a
 
-"""def single_training_old (X,Y,predictor=None,random_samples_perc=1): #has Logistic_reg. doesn't work if all true labels are 0 or 1 (can happen)
-    if predictor is None:  # if previous predictor is not given it creates one
-        predictor = linear_model.LogisticRegression(warm_start=True) #it doesn't reset after each training=fit
-    if random_samples_perc<1:   #if == 1 means all nodes are used, otherwise only a percentage of them
-        indexes = numpy.random.choice(len(X), size = int(len(X)*random_samples_perc))    #with replace=False we can avoid picking the same sample more than once
-        X=X[indexes]
-        Y=Y[indexes]
-    return predictor.fit(X,Y)
-
-def allG_train_old(graphs, size):   #has Logistic_reg. doesn't work if all true labels are 0 or 1 (can happen)
-    #compute training data
-    features = [] # vector containging matrixes of features for each graph
-    trueLabels = [] # vector containg, for each motif the true label in every graph
-    motifs=generate_motifs(size)
-    print("motifs done")
-    tot_vertices=0
-    for g in graphs:
-        features.append(featureToMatrix(compute_features(g)))
-        tot_vertices+=g.num_vertices()
-        tmp = []
-        for m in motifs:
-            tmp.append(featureToLabel(g,m))
-            print("doing true labels")
-        trueLabels.append(tmp)
-
-    print("data gathered,training incoming")
-    #training part
-    #also this should become parallel in future
-    models=[]   #one model per motif
-    for i,m in enumerate(motifs):
-        #if we use a more advanced ml approach there should be an initialization of the "global" model here
-        ml = linear_model.LogisticRegression(warm_start=True)   #warm start for LATER online learning
-        ml.fit(numpy.zeros((2,features[0].shape[1])),numpy.array([0,1])) #initialize model
-        ml.coef_.fill(0)
-        ml.intercept_.fill(0)
-        # change all parameters to 0 => model is "empty"
-        for j,g in enumerate(graphs):
-            print(features[j])
-            print(trueLabels[i][j])
-            fed_ml = single_training_old(features[j],trueLabels[j][i])  #could be included a percentage sampling
-            ml.coef_ += fed_ml.coef_* (g.num_vertices()/tot_vertices)
-            ml.intercept_ += fed_ml.intercept_* (g.num_vertices()/tot_vertices)
-        models.append(ml)
-    return models"""
-
-
-
-def single_training (X,Y,predictor=None,random_samples_perc=1):
+def single_training (X,Y,predictor=None,random_samples_perc:int=1):
     if predictor is None:  # if previous predictor is not given it creates one
         predictor = linear_model.SGDClassifier(loss="log_loss")
     if random_samples_perc<1:   #if == 1 means all nodes are used, otherwise only a percentage of them
@@ -110,12 +64,15 @@ def single_training (X,Y,predictor=None,random_samples_perc=1):
         Y=Y[indexes]
     return predictor.partial_fit(X,Y,classes=[0,1])
 
-def allG_train(graphs, size):
+def allG_train(graphs, size, motifs=None, verbose:bool=False):
     #compute training data
     features = [] # vector containging matrixes of features for each graph
     trueLabels = [] # vector containg, for each motif the true label in every graph
-    motifs=generate_motifs(size)
-    print("motifs done")
+    #could be give in input, so to not generate them over and over
+    if motifs is None:
+        motifs=generate_motifs(size)
+        if verbose:
+            print("motifs done")
     tot_vertices=0
     for g in graphs:
         features.append(featureToMatrix(compute_features(g)))
@@ -123,10 +80,11 @@ def allG_train(graphs, size):
         tmp = []
         for m in motifs:
             tmp.append(featureToLabel(g,m))
-            print("doing true labels")
+            if verbose:
+                print("doing true labels")
         trueLabels.append(tmp)
-
-    print("data gathered,training incoming")
+    if verbose:
+        print("data gathered,training incoming")
     #training part
     #also this should become parallel in future
     models=[]   #one model per motif
@@ -139,26 +97,23 @@ def allG_train(graphs, size):
         ml.intercept_.fill(0)
         # change all parameters to 0 => model is "empty"
         for j,g in enumerate(graphs):
-            print(features[j])
-            print(trueLabels[j][i])
+            if verbose:
+                print("doing training for next graph")
             fed_ml = single_training(features[j],trueLabels[j][i])  #could be included a percentage sampling
             ml.coef_ += fed_ml.coef_* (g.num_vertices()/tot_vertices)
             ml.intercept_ += fed_ml.intercept_* (g.num_vertices()/tot_vertices)
         models.append(ml)
     return models
 
-
-"""def getScore(graph,motif,predictor,motif_name="default"): probably should be removed
-    X = featureToMatrix(compute_features(graph))
-    Y = featureToLabel(graph,motif,motif_name)
-    return predictor.score(X,Y)"""
-
-def overallScore(graph,models,size):    #size is temporary, it will be automatically computed based on #models=motifs
-    X = featureToMatrix(compute_features(graph))
-    motifs=generate_motifs(size)
-    Y=[]
-    for m in motifs:
-        Y.append(featureToLabel(graph,m))
+def overallScore(graph,models,size,X=None,Y=None,motifs=None):    #size is temporary, it will be automatically computed based on #models=motifs
+    if X is None:
+        X = featureToMatrix(compute_features(graph))
+    if Y is None:
+        if motifs is None:
+            motifs=generate_motifs(size)
+        Y=[]
+        for m in motifs:
+            Y.append(featureToLabel(graph,m))
     t_score=0   #total score
     for i,m in enumerate(models):
         p_score=m.score(X,Y[i]) #partial score for 1 graphlet
@@ -174,8 +129,9 @@ def single_predict(X,predictor):
         result.append(elem[1].round(5))  #rounding factor to avoid tens of decimals, can be easily changed
     return result
 
-def allM_predict(graph, models):
-    X = featureToMatrix(compute_features(graph))
+def allM_predict(graph, models,X=None):
+    if X is None:
+        X = featureToMatrix(compute_features(graph))
     result=[]
     for m in models:
         s_pred=single_predict(X,m)
@@ -216,14 +172,15 @@ def resultToCSV(result,path):
 
 #testing lines
 
-train_graphs=[]
-train_graphs.append(graph_loader.load_mtx("../data/bio-celegans/bio-celegans.mtx", directed=False))
-train_graphs.append(graph_loader.load_mtx("../data/bio-yeast/bio-yeast.mtx", directed=False))
-models=allG_train(train_graphs,4)
-test_graph=graph_loader.load_mtx("../data/bio-diseasome/bio-diseasome.mtx",directed=False)
-prediction=allM_predict(test_graph,models)
-#print(prediction)
-resultToCSV(prediction,"test1-diseasome.csv")
-score=overallScore(test_graph,models,4)
-print("the overall Score is:")
-print(score)
+if __name__ == "__main__":
+    train_graphs=[]
+    train_graphs.append(graph_loader.load_mtx("../data/bio-celegans/bio-celegans.mtx", directed=False))
+    train_graphs.append(graph_loader.load_mtx("../data/bio-yeast/bio-yeast.mtx", directed=False))
+    models=allG_train(train_graphs,4)
+    test_graph=graph_loader.load_mtx("../data/bio-diseasome/bio-diseasome.mtx",directed=False)
+    prediction=allM_predict(test_graph,models)
+    #print(prediction)
+    resultToCSV(prediction,"test1-diseasome.csv")
+    score=overallScore(test_graph,models,4)
+    print("the overall Score is:")
+    print(score)
